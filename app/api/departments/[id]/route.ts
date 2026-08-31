@@ -1,0 +1,114 @@
+import { NextRequest } from 'next/server';
+import { apiSuccess, apiError, handleError } from '@/lib/utils/api-response';
+import { getSessionFromRequest } from '@/lib/auth/auth';
+import { DepartmentService } from '@/services/department.service';
+import { updateDepartmentSchema } from '@/lib/validations/department';
+import { requirePermission, PERMISSIONS } from '@/lib/permissions';
+import { ZodError } from 'zod';
+import { connectToDatabase } from '@/lib/db/mongoose';
+import mongoose from 'mongoose';
+import { User } from '@/models/User';
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    await connectToDatabase();
+
+    const session = await getSessionFromRequest(request);
+
+    if (!session) {
+      return apiError('غير مصرح', 401, 'UNAUTHORIZED');
+    }
+
+    requirePermission(session, PERMISSIONS.DEPARTMENTS_READ);
+
+    const department = await DepartmentService.getDepartmentById(params.id);
+
+    return apiSuccess({ department });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'FORBIDDEN') {
+      return apiError('ليس لديك صلاحية للوصول', 403, 'FORBIDDEN');
+    }
+    return handleError(error);
+  }
+}
+
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    await connectToDatabase();
+
+    const session = await getSessionFromRequest(request);
+
+    if (!session) {
+      return apiError('غير مصرح', 401, 'UNAUTHORIZED');
+    }
+
+    requirePermission(session, PERMISSIONS.DEPARTMENTS_UPDATE);
+
+    const body = await request.json();
+
+    let validatedData;
+    try {
+      validatedData = updateDepartmentSchema.parse(body);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return apiError(error.errors[0].message, 400, 'VALIDATION_ERROR');
+      }
+      throw error;
+    }
+
+    const adminUser = await User.findById(session.userId);
+    if (!adminUser) {
+      return apiError('المستخدم غير موجود', 404, 'USER_NOT_FOUND');
+    }
+
+    const department = await DepartmentService.updateDepartment(
+      params.id,
+      validatedData,
+      adminUser
+    );
+
+    return apiSuccess({ department }, 'تم تحديث القسم بنجاح');
+  } catch (error) {
+    if (error instanceof Error && error.message === 'FORBIDDEN') {
+      return apiError('ليس لديك صلاحية للوصول', 403, 'FORBIDDEN');
+    }
+    return handleError(error);
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    await connectToDatabase();
+
+    const session = await getSessionFromRequest(request);
+
+    if (!session) {
+      return apiError('غير مصرح', 401, 'UNAUTHORIZED');
+    }
+
+    requirePermission(session, PERMISSIONS.DEPARTMENTS_DELETE);
+
+    const adminUser = await User.findById(session.userId);
+    if (!adminUser) {
+      return apiError('المستخدم غير موجود', 404, 'USER_NOT_FOUND');
+    }
+
+    await DepartmentService.deleteDepartment(params.id, adminUser);
+
+    return apiSuccess(null, 'تم حذف القسم بنجاح');
+  } catch (error) {
+    if (error instanceof Error && error.message === 'FORBIDDEN') {
+      return apiError('ليس لديك صلاحية للوصول', 403, 'FORBIDDEN');
+    }
+    return handleError(error);
+  }
+}
